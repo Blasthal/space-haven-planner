@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react'
-import { usePlanner } from '../state'
+import { canMoveItems, canMoveTo, usePlanner } from '../state'
 import { findStructureById } from '@/data/catalog'
 import type { UserLayer, UserGroup, PlacedStructure } from '@/data/types'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -85,6 +85,61 @@ const LockIcon = ({ locked }: { locked: boolean }) => (
     )}
   </svg>
 )
+
+function MoveSelection({ items, layers }: { items: PlacedStructure[]; layers: UserLayer[] }) {
+  const { state, dispatch } = usePlanner()
+  const [target, setTarget] = useState('')
+  const editable = canMoveItems(state, items, state.selectedStructureIds.size)
+  const options = layers.flatMap((layer) => {
+    const groups = state.userGroups
+      .filter((g) => g.layerId === layer.id)
+      .sort((a, b) => a.order - b.order)
+    return [null, ...groups].map((group) => {
+      const groupId = group?.id ?? null
+      return {
+        id: JSON.stringify([layer.id, groupId]),
+        layerId: layer.id,
+        groupId,
+        label: layer.name + ' / ' + (group?.name ?? '(Ungrouped)'),
+        disabled: !editable || !canMoveTo(state, items, layer.id, groupId),
+      }
+    })
+  })
+  const destination = options.find((o) => o.id === target && !o.disabled)
+  return (
+    <div className={styles.moveSelection}>
+      <select
+        aria-label="Move selection to"
+        value={destination?.id ?? ''}
+        disabled={!options.some((o) => !o.disabled)}
+        onChange={(e) => setTarget(e.target.value)}
+      >
+        <option value="" disabled>
+          Move selection to…
+        </option>
+        {options.map((o) => (
+          <option key={o.id} value={o.id} disabled={o.disabled}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <button
+        disabled={!destination}
+        onClick={() => {
+          if (!destination) return
+          dispatch({
+            type: 'MOVE_SELECTION_TO_GROUP',
+            layerId: destination.layerId,
+            groupId: destination.groupId,
+          })
+          setTarget('')
+        }}
+      >
+        Move
+      </button>
+    </div>
+  )
+}
 
 export function LayerPanel() {
   const { state, dispatch } = usePlanner()
@@ -667,6 +722,13 @@ export function LayerPanel() {
       {/* Selected grid structures (from Select tool) */}
       <section className={styles.section}>
         <h3 className={styles.sectionTitle}>Selected ({selectedGridStructures.length})</h3>
+        {selectedGridStructures.length > 0 && (
+          <MoveSelection
+            key={JSON.stringify([...selectedStructureIds])}
+            items={selectedGridStructures}
+            layers={sortedLayers}
+          />
+        )}
         {selectedGridStructures.length > 0 ? (
           <div className={styles.selectedList}>
             {selectedGridStructures.map((struct) => {
