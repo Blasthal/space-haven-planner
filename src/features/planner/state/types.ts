@@ -86,6 +86,8 @@ export interface PlannerState {
   // Interaction state
   readonly hoveredTile: HoverState | null
   readonly isDragging: boolean
+  readonly clipboard?: { items: readonly PlacedStructure[]; cut: boolean }
+  readonly placingClipboard?: boolean
 
   // Grid selection (selected placed structures via Select tool)
   readonly selectedStructureIds: ReadonlySet<string>
@@ -143,6 +145,8 @@ export type PlannerAction =
     }
   | { type: 'DELETE_STRUCTURE'; structureId: string }
   | { type: 'DELETE_STRUCTURES'; structureIds: readonly string[] }
+  | { type: 'COPY_SELECTION' | 'CUT_SELECTION' | 'DUPLICATE_SELECTION' | 'START_PASTE' }
+  | { type: 'PLACE_CLIPBOARD'; x: number; y: number }
 
   // Grid selection actions (Select tool)
   | { type: 'SET_SELECTED_STRUCTURES'; structureIds: readonly string[] }

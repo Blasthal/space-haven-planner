@@ -320,7 +320,7 @@ function hasCollision(
 /**
  * Find structure at given tile position (only interactive structures)
  */
-function findStructureAt(state: PlannerState, x: number, y: number): string | null {
+export function findStructureAt(state: PlannerState, x: number, y: number): string | null {
   const targetKey = hullTileKey(x, y)
   for (const struct of state.structures) {
     // Only find interactive structures (visible and not locked)
@@ -353,6 +353,37 @@ function structureIntersectsRect(
     }
   }
   return false
+}
+
+function canTransfer(state: PlannerState, item: PlacedStructure) {
+  return (
+    isStructureInteractive(state, item) &&
+    (!item.orgGroupId ||
+      state.userGroups.some(
+        (group) => group.id === item.orgGroupId && group.layerId === item.orgLayerId
+      ))
+  )
+}
+
+export function clipboardPreview(state: PlannerState, tile: { x: number; y: number } | null) {
+  if (!state.placingClipboard || !state.clipboard || !tile) return null
+  const { items: source, cut } = state.clipboard
+  const dx = tile.x - source.reduce((min, s) => Math.min(min, s.x), Infinity)
+  const dy = tile.y - source.reduce((min, s) => Math.min(min, s.y), Infinity)
+  const items = source.map((s) => ({ ...s, x: s.x + dx, y: s.y + dy }))
+  // Only a move can reuse tiles occupied by its own originals.
+  const originals = new Set(source)
+  const obstacles = cut
+    ? { ...state, structures: state.structures.filter((s) => !originals.has(s)) }
+    : state
+  const valid =
+    (!cut ||
+      ((dx !== 0 || dy !== 0) &&
+        state.structures.length - obstacles.structures.length === source.length)) &&
+    items.every(
+      (s) => canTransfer(state, s) && canPlaceAt(obstacles, s.structureId, s.x, s.y, s.rotation)
+    )
+  return { items, valid }
 }
 
 /**
@@ -1023,6 +1054,59 @@ export function plannerReducer(state: PlannerState, action: PlannerAction): Plan
         ...state,
         selectedStructureIds: new Set(),
       }
+
+    case 'COPY_SELECTION':
+    case 'CUT_SELECTION':
+    case 'DUPLICATE_SELECTION': {
+      const items = state.structures.filter((s) => state.selectedStructureIds.has(s.id))
+      if (!items.length || state.isDragging) return state
+      // Imported layouts can contain overlaps. Check each source pair once, before preview.
+      if (
+        items.length !== state.selectedStructureIds.size ||
+        !items.every(
+          (s, index) =>
+            canTransfer(state, s) &&
+            canPlaceAt(
+              { ...state, structures: items.slice(0, index) },
+              s.structureId,
+              s.x,
+              s.y,
+              s.rotation
+            )
+        )
+      ) {
+        // Never place a previous selection after a failed copy or cut.
+        return { ...state, clipboard: undefined, placingClipboard: false }
+      }
+      const cut = action.type === 'CUT_SELECTION'
+      return {
+        ...state,
+        tool: 'select',
+        clipboard: { items, cut },
+        placingClipboard: action.type !== 'COPY_SELECTION',
+      }
+    }
+    case 'START_PASTE':
+      if (!state.clipboard || state.isDragging) return state
+      return { ...state, tool: 'select', placingClipboard: true }
+
+    case 'PLACE_CLIPBOARD': {
+      const placement = clipboardPreview(state, action)
+      if (!placement?.valid || !state.clipboard) return state
+      const { cut } = state.clipboard
+      const placed = placement.items.map((item) => (cut ? item : { ...item, id: generateId() }))
+      const byId = new Map(placed.map((s) => [s.id, s]))
+      const structures = cut
+        ? state.structures.map((s) => byId.get(s.id) ?? s)
+        : [...state.structures, ...placed]
+      return {
+        ...state,
+        structures,
+        selectedStructureIds: new Set(byId.keys()),
+        placingClipboard: false,
+        clipboard: { items: placed, cut: false },
+      }
+    }
 
     case 'MOVE_SELECTED_STRUCTURES': {
       if (state.selectedStructureIds.size === 0) return state

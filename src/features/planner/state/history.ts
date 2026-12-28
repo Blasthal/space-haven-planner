@@ -87,6 +87,8 @@ function createSnapshot(state: PlannerState): UndoableSnapshot {
 function applySnapshot(state: PlannerState, snapshot: UndoableSnapshot): PlannerState {
   return {
     ...state,
+    placingClipboard: false,
+    clipboard: state.clipboard?.cut ? undefined : state.clipboard,
     structures: snapshot.structures,
     hullTiles: snapshot.hullTiles,
     userLayers: snapshot.userLayers,
@@ -165,7 +167,26 @@ export function historyReducer(historyState: HistoryState, action: PlannerAction
   }
 
   // Run the inner reducer
-  const nextState = plannerReducer(state, action)
+  let nextState = plannerReducer(state, action)
+  if (RESET_HISTORY_ACTIONS.has(action.type) || state.catalog !== nextState.catalog) {
+    nextState = { ...nextState, clipboard: undefined, placingClipboard: false }
+  } else if (
+    state.placingClipboard &&
+    action.type !== 'PLACE_CLIPBOARD' &&
+    (state.structures !== nextState.structures ||
+      state.userLayers !== nextState.userLayers ||
+      state.userGroups !== nextState.userGroups ||
+      action.type === 'SET_TOOL' ||
+      action.type === 'SELECT_STRUCTURE' ||
+      action.type === 'CLEAR_SELECTION' ||
+      action.type === 'CLEAR_SELECTED_STRUCTURES')
+  ) {
+    nextState = {
+      ...nextState,
+      placingClipboard: false,
+      clipboard: state.clipboard?.cut ? undefined : state.clipboard,
+    }
+  }
 
   // If state didn't change, return as-is
   if (nextState === state) {

@@ -76,6 +76,123 @@ function createTestStructure(id: string, x = 5, y = 5): PlacedStructure {
   }
 }
 
+describe('selection clipboard', () => {
+  const originals = [
+    createTestStructure('a'),
+    { ...createTestStructure('b', 10, 6), rotation: 90 as const },
+  ]
+  function selected(structures = originals) {
+    const h = createTestHistoryState()
+    return {
+      ...h,
+      state: { ...h.state, structures, selectedStructureIds: new Set(structures.map((s) => s.id)) },
+    }
+  }
+  const place = { type: 'PLACE_CLIPBOARD', x: 15, y: 12 } as const
+
+  it('copies a snapshot, preserving rotation and offsets across undo and redo', () => {
+    const h = selected()
+    const copy = historyReducer(h, { type: 'COPY_SELECTION' })
+    const paste = historyReducer(copy, { type: 'START_PASTE' })
+    expect(historyReducer(paste, { ...place, x: 5, y: 5 })).toBe(paste)
+    expect(historyReducer(paste, { ...place, x: paste.state.gridSize.width - 2 })).toBe(paste)
+    const result = historyReducer(paste, place)
+    expect(result.past).toHaveLength(1)
+    const copies = result.state.structures.slice(2)
+    expect(copies).toMatchObject([
+      { x: 15, y: 12 },
+      { x: 20, y: 13, rotation: 90 },
+    ])
+    expect(new Set(result.state.structures.map((s) => s.id)).size).toBe(4)
+    const undo = historyReducer(result, { type: 'UNDO' })
+    expect(undo.state.structures).toEqual(originals)
+    expect(historyReducer(undo, { type: 'REDO' }).state.structures).toEqual(result.state.structures)
+  })
+
+  it('cancels a pending cut when the layer panel clears the selection', () => {
+    const cut = historyReducer(selected(), { type: 'CUT_SELECTION' })
+    const cleared = historyReducer(cut, { type: 'CLEAR_SELECTED_STRUCTURES' })
+    expect(cleared.state.placingClipboard).toBe(false)
+    expect(historyReducer(cleared, place)).toBe(cleared)
+    expect(cleared.state.structures).toEqual(originals)
+    expect(cleared.past).toHaveLength(0)
+  })
+
+  it('rejects overlapping imports without falling back to an earlier copy', () => {
+    const h = selected([originals[0], createTestStructure('overlap')])
+    const single = historyReducer(h, { type: 'SET_SELECTED_STRUCTURES', structureIds: ['a'] })
+    const copy = historyReducer(single, { type: 'COPY_SELECTION' })
+    expect(copy.state.clipboard?.items).toHaveLength(1)
+    const both = historyReducer(copy, {
+      type: 'SET_SELECTED_STRUCTURES',
+      structureIds: ['a', 'overlap'],
+    })
+    const invalid = historyReducer(both, { type: 'CUT_SELECTION' })
+    expect(invalid.state.clipboard).toBeUndefined()
+    expect(historyReducer(invalid, { type: 'START_PASTE' })).toBe(invalid)
+    expect(invalid.state.structures).toBe(h.state.structures)
+  })
+
+  it('defers cut, rejects partial moves and allows reuse of source tiles', () => {
+    const cut = historyReducer(selected(), { type: 'CUT_SELECTION' })
+    expect(cut.state.structures).toEqual(originals)
+    expect(historyReducer(cut, { ...place, x: -1 })).toBe(cut)
+    const cancel = historyReducer(cut, { type: 'CLEAR_SELECTION' })
+    expect(cancel.state.structures).toEqual(originals)
+    expect(cancel.state.clipboard).toBeUndefined()
+    const moved = historyReducer(cut, { ...place, x: 6, y: 5 })
+    expect(moved.state.structures).toMatchObject([
+      { id: 'a', x: 6 },
+      { id: 'b', x: 11 },
+    ])
+    expect(historyReducer(moved, { type: 'UNDO' }).state.structures).toEqual(originals)
+  })
+
+  it('preserves group membership and rejects hidden, locked or deleted groups', () => {
+    const item = { ...originals[0], orgGroupId: 'room' }
+    const h = selected([item])
+    const group = {
+      id: 'room',
+      name: 'Room',
+      layerId: item.orgLayerId,
+      isVisible: true,
+      isLocked: false,
+      order: 0,
+    }
+    const copy = historyReducer(
+      { ...h, state: { ...h.state, userGroups: [group] } },
+      { type: 'COPY_SELECTION' }
+    )
+    const preview = historyReducer(copy, { type: 'START_PASTE' })
+    expect(historyReducer(preview, place).state.structures[1]).toMatchObject({
+      orgGroupId: 'room',
+      orgLayerId: item.orgLayerId,
+    })
+    for (const userGroups of [
+      [],
+      [{ ...group, isLocked: true }],
+      [{ ...group, isVisible: false }],
+    ]) {
+      const blocked = { ...preview, state: { ...preview.state, userGroups } }
+      expect(historyReducer(blocked, place)).toBe(blocked)
+    }
+    expect(historyReducer(preview, { type: 'NEW_PROJECT' }).state.clipboard).toBeUndefined()
+  })
+
+  it('duplicates a single item and blocks paste after locking its layer', () => {
+    const h = selected([originals[0]])
+    const preview = historyReducer(h, { type: 'DUPLICATE_SELECTION' })
+    expect(historyReducer(preview, place).state.structures).toHaveLength(2)
+    const locked = historyReducer(preview, {
+      type: 'TOGGLE_LAYER_LOCK',
+      layerId: originals[0].orgLayerId,
+    })
+    expect(historyReducer(locked, { type: 'CUT_SELECTION' }).state.clipboard).toBeUndefined()
+    const retry = historyReducer(locked, { type: 'START_PASTE' })
+    expect(historyReducer(retry, place)).toBe(retry)
+  })
+})
+
 describe('historyReducer', () => {
   describe('initialization', () => {
     it('creates initial state with empty history stacks', () => {
