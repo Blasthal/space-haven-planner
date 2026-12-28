@@ -375,7 +375,9 @@ export function canMoveItems(
     !state.placingClipboard &&
     count > 0 &&
     items.length === count &&
-    items.every((item) => canTransfer(state, item))
+    items.every(
+      (item) => item.orgLayerId !== '' && item.orgGroupId !== '' && canTransfer(state, item)
+    )
   )
 }
 
@@ -385,6 +387,7 @@ export function canMoveTo(
   layerId: string,
   groupId: string | null
 ) {
+  if (layerId === '' || groupId === '') return false
   const layer = state.userLayers.find((l) => l.id === layerId)
   if (!layer?.isVisible || layer.isLocked) return false
   if (groupId !== null) {

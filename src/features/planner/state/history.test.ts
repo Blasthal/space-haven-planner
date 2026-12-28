@@ -137,6 +137,36 @@ describe('move selection between layers and groups', () => {
     expect(historyReducer(restored, { ...move, groupId: 'missing' })).toBe(restored)
   })
 
+  it('rejects empty membership IDs even if imported records match them', () => {
+    const h = setup()
+    const invalid = {
+      ...h,
+      state: {
+        ...h.state,
+        userLayers: [...h.state.userLayers, { ...layer, id: '' }],
+        userGroups: [group, { ...group, id: '' }],
+      },
+    }
+    for (const target of [{ layerId: '', groupId: null }, { groupId: '' }]) {
+      expect(historyReducer(invalid, { ...move, ...target })).toBe(invalid)
+    }
+    for (const malformed of [
+      { ...b, orgGroupId: '' },
+      { ...b, orgLayerId: '' },
+    ]) {
+      const input = {
+        ...invalid,
+        state: {
+          ...invalid.state,
+          structures: [a, malformed],
+          userGroups: [group, { ...group, id: '', isLocked: true }],
+        },
+      }
+      expect(historyReducer(input, { ...move, layerId: a.orgLayerId, groupId: null })).toBe(input)
+      expect(historyReducer(input, move)).toBe(input)
+    }
+  })
+
   it('rejects stale, mismatched and busy selections atomically', () => {
     const h = setup()
     for (const changes of [
