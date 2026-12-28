@@ -1,5 +1,40 @@
 # AGENTS.md
 
+## Personal fork policy / 個人フォークの方針
+
+**English** — This public fork is for personal use. The owner's instructions
+in this section take precedence in this fork wherever they conflict with the
+upstream instructions preserved below.
+
+- Development agents, including Codex, must never push to or modify the upstream
+  repository (delucca/space-haven-planner), or create or submit upstream PRs, including drafts.
+- For this selection clipboard enhancement and its accompanying policy update only,
+  the fork owner waived the pre-commit CodeRabbit review and pass requirement below.
+  CodeRabbit did not review these changes. Use independent review, automated tests,
+  a production build, a lint comparison against the base and browser verification.
+  This exception applies only to this fork. Upstream compliance is unverified.
+- Future upstream contributions require an explicit policy change and approval
+  from the fork owner. Recheck upstream rules and obtain all necessary reviews
+  and maintainer approvals before creating or submitting any upstream PR.
+- This is a policy for agents. GitHub can still allow PR creation.
+
+**日本語** — この公開フォークは個人利用を目的とし、上流への貢献を目的としない。
+以下は所有者が定めたこのフォーク専用の方針であり、下に原文を残した上流規約と
+矛盾する場合は、このフォーク内でのみ本方針を優先する。
+
+- Codex 等の開発エージェントは、上流（delucca/space-haven-planner）への直接 Push、変更、
+  PR の作成・送信（Draft を含む）を行わない。
+- 今回の編集機能拡張とその方針の記載に限り、所有者の承認により下記の
+  コミット前 CodeRabbit レビューと合格条件を免除した。CodeRabbit レビューは未実施。
+  代替として独立レビュー、自動テスト、ビルド、基点との Lint 比較、ブラウザ検証を行う。
+  この例外は個人フォーク内に限る。上流の開発規約への適合性は未確認。
+- 将来、上流への貢献を検討する場合は、所有者による明示的な方針変更と承認を得て、
+  上流の規約への適合性を改めて確認する。必要なレビューと先方の承認が揃うまで
+  PR を作成・送信しない。
+- これはエージェントへの指示であり、GitHub 上で PR 作成を技術的に制限するものではない。
+
+---
+
 **Universal collaboration protocols for AI agents**
 
 > **Project-specific facts**: see `docs/CONSTITUTION.md`  
