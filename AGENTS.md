@@ -10,15 +10,18 @@ upstream instructions preserved below.
   repository (delucca/space-haven-planner), or create or submit upstream PRs, including drafts.
 - Keep this fork's main in sync with upstream main by fast-forward only.
   Use personal for the owner's integrated build and branch from it for new features.
-- Only commits made on this fork's exact branch `personal` are exempt from the
-  CodeRabbit pre-commit review and pass requirements below. The owner authorizes
-  this ongoing exception for feature additions, fixes and merges made on personal,
-  including merges of upstream updates. Check the current branch before committing.
-- The exemption does not follow the code. All other branches, including main,
-  feat/* and sync/*, retain the upstream review requirements even when branched
-  from personal or destined for it. If a required review is unavailable, stop
-  before committing. Do not send code to external reviewers without owner approval.
-- On personal, use independent review, automated tests, a production build,
+- Before each commit, check the current branch and purpose. The owner waives
+  the CodeRabbit pre-commit review and pass requirements below in this fork
+  only for the following work:
+  - `feat/personal/*`: develop a feature on a branch created from `personal`
+    and intended for integration into `personal` alone.
+  - `personal`: integrate those features or upstream updates from the fork's
+    main, including merge commits, conflict resolution and necessary integration fixes.
+- All other work retains the upstream review requirements, including direct
+  feature development on personal, main, sync/* and other feat/* branches.
+  If a required review is unavailable, stop before committing. Do not send
+  code to external reviewers without owner approval.
+- For exempt work, use independent review, automated tests, a production build,
   lint comparison against the base (no new findings) and browser checks for
   functional changes. Review documentation-only changes against the policy and diff.
   Record the checks actually performed. The original selection clipboard work
@@ -37,15 +40,16 @@ upstream instructions preserved below.
   PR の作成・送信（Draft を含む）を行わない。
 - このフォークの main は上流 main との同期専用とし、fast-forward のみで更新する。
   個人利用の機能を集約する personal から、新しい機能ブランチを分岐する。
-- 所有者の承認により、このフォークのブランチ名が正確に `personal` である場合に限り、
-  下記のコミット前 CodeRabbit レビューと合格条件を継続的に免除する。
-  personal 上での今後の機能追加、修正、機能ブランチや上流更新のマージコミットも対象。
-  コミット前に現在のブランチ名を確認する。
-- main、feat/*、sync/* 等、他の全ブランチには上流のレビュー要件が適用される。
-  personal から分岐した場合も、personal へ取り込む予定でも免除されない。
-  必須レビューを実施できない場合はコミット前に停止する。所有者の承認なく外部へ
-  レビュー用のコードを送信しない。
-- personal では機能変更に対して独立レビュー、自動テスト、ビルド、基点との Lint 比較
+- コミット前に現在のブランチと変更目的を確認する。所有者の承認により、このフォークで
+  下記のコミット前 CodeRabbit レビューと合格条件を継続的に免除するのは次の場合に限る。
+  - `feat/personal/*`：`personal` から分岐し、取り込み先を `personal` のみに限定した
+    個人用機能の開発。
+  - `personal`：上記の機能やフォークの main 経由の上流更新の取り込み。
+    マージコミット、競合解消、取り込みに必要な修正を含む。
+- personal での直接の機能開発、main、sync/*、その他の feat/* を含む、上記以外の
+  作業には上流のレビュー要件が適用される。必須レビューを実施できない場合は
+  コミット前に停止する。所有者の承認なく外部へレビュー用のコードを送信しない。
+- 免除対象の機能変更に対して独立レビュー、自動テスト、ビルド、基点との Lint 比較
   （新規指摘ゼロ）、ブラウザ検証を行う。文書のみの変更は方針と差分を照合する。
   実施した検証を記録する。初回の編集機能拡張と付随する方針の記載は個別承認で
   CodeRabbit レビューを免除され、未実施。このフォークの例外は上流規約への適合を保証しない。
