@@ -8,11 +8,22 @@ upstream instructions preserved below.
 
 - Development agents, including Codex, must never push to or modify the upstream
   repository (delucca/space-haven-planner), or create or submit upstream PRs, including drafts.
-- For this selection clipboard enhancement and its accompanying policy update only,
-  the fork owner waived the pre-commit CodeRabbit review and pass requirement below.
-  CodeRabbit did not review these changes. Use independent review, automated tests,
-  a production build, a lint comparison against the base and browser verification.
-  This exception applies only to this fork. Upstream compliance is unverified.
+- Keep this fork's main in sync with upstream main by fast-forward only.
+  Use personal for the owner's integrated build and branch from it for new features.
+- Only commits made on this fork's exact branch `personal` are exempt from the
+  CodeRabbit pre-commit review and pass requirements below. The owner authorizes
+  this ongoing exception for feature additions, fixes and merges made on personal,
+  including merges of upstream updates. Check the current branch before committing.
+- The exemption does not follow the code. All other branches, including main,
+  feat/* and sync/*, retain the upstream review requirements even when branched
+  from personal or destined for it. If a required review is unavailable, stop
+  before committing. Do not send code to external reviewers without owner approval.
+- On personal, use independent review, automated tests, a production build,
+  lint comparison against the base (no new findings) and browser checks for
+  functional changes. Review documentation-only changes against the policy and diff.
+  Record the checks actually performed. The original selection clipboard work
+  and its policy update had a one-time waiver and received no CodeRabbit review.
+  This fork's exceptions do not establish upstream compliance.
 - Future upstream contributions require an explicit policy change and approval
   from the fork owner. Recheck upstream rules and obtain all necessary reviews
   and maintainer approvals before creating or submitting any upstream PR.
@@ -24,10 +35,20 @@ upstream instructions preserved below.
 
 - Codex 等の開発エージェントは、上流（delucca/space-haven-planner）への直接 Push、変更、
   PR の作成・送信（Draft を含む）を行わない。
-- 今回の編集機能拡張とその方針の記載に限り、所有者の承認により下記の
-  コミット前 CodeRabbit レビューと合格条件を免除した。CodeRabbit レビューは未実施。
-  代替として独立レビュー、自動テスト、ビルド、基点との Lint 比較、ブラウザ検証を行う。
-  この例外は個人フォーク内に限る。上流の開発規約への適合性は未確認。
+- このフォークの main は上流 main との同期専用とし、fast-forward のみで更新する。
+  個人利用の機能を集約する personal から、新しい機能ブランチを分岐する。
+- 所有者の承認により、このフォークのブランチ名が正確に `personal` である場合に限り、
+  下記のコミット前 CodeRabbit レビューと合格条件を継続的に免除する。
+  personal 上での今後の機能追加、修正、機能ブランチや上流更新のマージコミットも対象。
+  コミット前に現在のブランチ名を確認する。
+- main、feat/*、sync/* 等、他の全ブランチには上流のレビュー要件が適用される。
+  personal から分岐した場合も、personal へ取り込む予定でも免除されない。
+  必須レビューを実施できない場合はコミット前に停止する。所有者の承認なく外部へ
+  レビュー用のコードを送信しない。
+- personal では機能変更に対して独立レビュー、自動テスト、ビルド、基点との Lint 比較
+  （新規指摘ゼロ）、ブラウザ検証を行う。文書のみの変更は方針と差分を照合する。
+  実施した検証を記録する。初回の編集機能拡張と付随する方針の記載は個別承認で
+  CodeRabbit レビューを免除され、未実施。このフォークの例外は上流規約への適合を保証しない。
 - 将来、上流への貢献を検討する場合は、所有者による明示的な方針変更と承認を得て、
   上流の規約への適合性を改めて確認する。必要なレビューと先方の承認が揃うまで
   PR を作成・送信しない。
