@@ -90,17 +90,23 @@ function MoveSelection({ items, layers }: { items: PlacedStructure[]; layers: Us
   const { state, dispatch } = usePlanner()
   const [target, setTarget] = useState('')
   const editable = canMoveItems(state, items, state.selectedStructureIds.size)
-  const options = layers.flatMap((layer) => {
+  const labels = new Set<string>()
+  const duplicates = new Set<string>()
+  const options = layers.flatMap((layer, layerIndex) => {
     const groups = state.userGroups
       .filter((g) => g.layerId === layer.id)
       .sort((a, b) => a.order - b.order)
-    return [null, ...groups].map((group) => {
+    return [null, ...groups].map((group, groupIndex) => {
+      const label = layer.name + ' / ' + (group?.name ?? '(Ungrouped)')
+      if (labels.has(label)) duplicates.add(label)
+      labels.add(label)
       const groupId = group?.id ?? null
       return {
         id: JSON.stringify([layer.id, groupId]),
         layerId: layer.id,
         groupId,
-        label: layer.name + ' / ' + (group?.name ?? '(Ungrouped)'),
+        label,
+        position: `Layer ${layerIndex + 1}` + (group ? `, Group ${groupIndex}` : ''),
         disabled: !editable || !canMoveTo(state, items, layer.id, groupId),
       }
     })
@@ -119,7 +125,7 @@ function MoveSelection({ items, layers }: { items: PlacedStructure[]; layers: Us
         </option>
         {options.map((o) => (
           <option key={o.id} value={o.id} disabled={o.disabled}>
-            {o.label}
+            {duplicates.has(o.label) ? `${o.position}: ${o.label}` : o.label}
           </option>
         ))}
       </select>
