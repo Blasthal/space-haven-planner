@@ -76,6 +76,119 @@ function createTestStructure(id: string, x = 5, y = 5): PlacedStructure {
   }
 }
 
+describe('move selection between layers and groups', () => {
+  const layer = { id: 'deck', name: 'Deck', isLocked: false, isVisible: true, order: 1 }
+  const group = { ...layer, id: 'crew', layerId: 'deck', name: 'Crew' }
+  const a = createTestStructure('a')
+  const b = { ...createTestStructure('b', 10, 6), rotation: 90 as const, orgLayerId: layer.id }
+  const other = createTestStructure('other', 20)
+  const move = { type: 'MOVE_SELECTION_TO_GROUP', layerId: layer.id, groupId: group.id } as const
+  function setup(): HistoryState {
+    const h = createTestHistoryState()
+    return {
+      ...h,
+      state: {
+        ...h.state,
+        userLayers: [...h.state.userLayers, layer],
+        userGroups: [group],
+        structures: [a, other, b],
+        selectedStructureIds: new Set(['b', 'a']),
+      },
+    }
+  }
+
+  it('moves a mixed selection in place in one step and retains the original copy', () => {
+    const h = historyReducer(setup(), { type: 'COPY_SELECTION' })
+    const moved = historyReducer(h, move)
+    const member = { orgLayerId: layer.id, orgGroupId: group.id }
+    expect(moved.state.structures).toEqual([{ ...a, ...member }, other, { ...b, ...member }])
+    expect(moved.state.structures[1]).toBe(other)
+    expect(moved.state.selectedStructureIds).toEqual(h.state.selectedStructureIds)
+    expect(moved.past).toHaveLength(1)
+    expect(historyReducer(moved, move)).toBe(moved)
+    const undone = historyReducer(moved, { type: 'UNDO' })
+    expect(undone.state.structures).toEqual(h.state.structures)
+    expect(historyReducer(undone, move)).toBe(undone)
+    const redo = historyReducer(undone, { type: 'REDO' })
+    expect(redo.state.structures).toEqual(moved.state.structures)
+    const paste = historyReducer(historyReducer(redo, { type: 'START_PASTE' }), {
+      type: 'PLACE_CLIPBOARD',
+      x: 15,
+      y: 12,
+    })
+    expect(paste.state.structures.slice(3).map((s) => [s.orgLayerId, s.orgGroupId])).toEqual([
+      [a.orgLayerId, null],
+      [b.orgLayerId, null],
+    ])
+  })
+
+  it('ungroups one item and preserves redo for same membership', () => {
+    const h = setup()
+    const single = { ...h, state: { ...h.state, selectedStructureIds: new Set(['b']) } }
+    const moved = historyReducer(single, move)
+    const root = { ...move, groupId: null }
+    expect(historyReducer(moved, root).state.structures).toEqual(h.state.structures)
+    const undo = historyReducer(moved, { type: 'UNDO' })
+    const restored = {
+      ...undo,
+      state: { ...undo.state, selectedStructureIds: single.state.selectedStructureIds },
+    }
+    expect(historyReducer(restored, root)).toBe(restored)
+    expect(historyReducer(restored, { ...move, groupId: 'missing' })).toBe(restored)
+  })
+
+  it('rejects stale, mismatched and busy selections atomically', () => {
+    const h = setup()
+    for (const changes of [
+      { selectedStructureIds: new Set(['a', 'missing']) },
+      { structures: [{ ...a, orgGroupId: 'missing' }, b] },
+      { structures: [{ ...a, orgGroupId: group.id }, b] },
+      { structures: [{ ...a, orgLayerId: 'missing' }, b] },
+      { isDragging: true },
+    ]) {
+      const input = { ...h, state: { ...h.state, ...changes } }
+      expect(historyReducer(input, move)).toBe(input)
+    }
+    for (const target of [
+      { layerId: 'missing', groupId: null },
+      { layerId: a.orgLayerId },
+      { groupId: 'missing' },
+    ]) {
+      expect(historyReducer(h, { ...move, ...target })).toBe(h)
+    }
+    for (const type of ['CUT_SELECTION', 'DUPLICATE_SELECTION'] as const) {
+      const preview = historyReducer(h, { type })
+      expect(preview.state.placingClipboard).toBe(true)
+      expect(historyReducer(preview, move)).toBe(preview)
+    }
+  })
+
+  it.each([{ isLocked: true }, { isVisible: false }])(
+    'rejects blocked sources and destinations %o',
+    (flags) => {
+      const h = setup()
+      const blockedGroup = { ...h, state: { ...h.state, userGroups: [{ ...group, ...flags }] } }
+      expect(historyReducer(blockedGroup, move)).toBe(blockedGroup)
+      const source = {
+        ...blockedGroup,
+        state: { ...blockedGroup.state, structures: [a, { ...b, orgGroupId: group.id }] },
+      }
+      expect(historyReducer(source, { ...move, groupId: null })).toBe(source)
+      for (const id of [a.orgLayerId, layer.id]) {
+        const input = {
+          ...h,
+          state: {
+            ...h.state,
+            userLayers: h.state.userLayers.map((l) => (l.id === id ? { ...l, ...flags } : l)),
+            selectedStructureIds: new Set(['a']),
+          },
+        }
+        expect(historyReducer(input, move)).toBe(input)
+      }
+    }
+  )
+})
+
 describe('selection clipboard', () => {
   const originals = [
     createTestStructure('a'),

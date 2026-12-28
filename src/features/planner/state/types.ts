@@ -137,6 +137,7 @@ export type PlannerAction =
   | { type: 'REORDER_GROUP'; groupId: string; newOrder: number }
 
   // Structure organization actions
+  | { type: 'MOVE_SELECTION_TO_GROUP'; layerId: string; groupId: string | null }
   | {
       type: 'MOVE_STRUCTURE_TO_GROUP'
       structureId: string

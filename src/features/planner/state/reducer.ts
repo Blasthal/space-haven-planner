@@ -365,6 +365,35 @@ function canTransfer(state: PlannerState, item: PlacedStructure) {
   )
 }
 
+export function canMoveItems(
+  state: PlannerState,
+  items: readonly PlacedStructure[],
+  count: number
+) {
+  return (
+    !state.isDragging &&
+    !state.placingClipboard &&
+    count > 0 &&
+    items.length === count &&
+    items.every((item) => canTransfer(state, item))
+  )
+}
+
+export function canMoveTo(
+  state: PlannerState,
+  items: readonly PlacedStructure[],
+  layerId: string,
+  groupId: string | null
+) {
+  const layer = state.userLayers.find((l) => l.id === layerId)
+  if (!layer?.isVisible || layer.isLocked) return false
+  if (groupId !== null) {
+    const group = state.userGroups.find((g) => g.id === groupId && g.layerId === layerId)
+    if (!group?.isVisible || group.isLocked) return false
+  }
+  return items.some((item) => item.orgLayerId !== layerId || item.orgGroupId !== groupId)
+}
+
 export function clipboardPreview(state: PlannerState, tile: { x: number; y: number } | null) {
   if (!state.placingClipboard || !state.clipboard || !tile) return null
   const { items: source, cut } = state.clipboard
@@ -679,12 +708,23 @@ export function plannerReducer(state: PlannerState, action: PlannerAction): Plan
     }
 
     // Structure organization actions
+    case 'MOVE_SELECTION_TO_GROUP':
     case 'MOVE_STRUCTURE_TO_GROUP': {
+      const ids =
+        action.type === 'MOVE_SELECTION_TO_GROUP'
+          ? state.selectedStructureIds
+          : new Set([action.structureId])
+      const items = state.structures.filter((s) => ids.has(s.id))
+      const { layerId, groupId } = action
+      if (!canMoveItems(state, items, ids.size) || !canMoveTo(state, items, layerId, groupId))
+        return state
+
+      // Organizational membership never changes physical layers or occupied tiles.
       return {
         ...state,
         structures: state.structures.map((s) =>
-          s.id === action.structureId
-            ? { ...s, orgLayerId: action.layerId, orgGroupId: action.groupId }
+          ids.has(s.id) && (s.orgLayerId !== layerId || s.orgGroupId !== groupId)
+            ? { ...s, orgLayerId: layerId, orgGroupId: groupId }
             : s
         ),
       }
