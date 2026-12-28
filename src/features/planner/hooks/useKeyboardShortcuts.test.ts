@@ -30,6 +30,33 @@ describe('useKeyboardShortcuts', () => {
     return event
   }
 
+  it('handles planner commands while preserving native text editing', () => {
+    renderHook(() =>
+      useKeyboardShortcuts(mockDispatch, baseZoom, defaultGridWidth, defaultCanvasWidth, true, true)
+    )
+    for (const [key, type] of Object.entries({
+      c: 'COPY_SELECTION',
+      x: 'CUT_SELECTION',
+      v: 'START_PASTE',
+      d: 'DUPLICATE_SELECTION',
+    })) {
+      expect(fireKeyDown(key, { ctrlKey: true }).defaultPrevented).toBe(true)
+      expect(mockDispatch).toHaveBeenCalledWith({ type })
+      const input = document.createElement('input')
+      document.body.append(input)
+      const event = new KeyboardEvent('keydown', {
+        key,
+        metaKey: true,
+        bubbles: true,
+        cancelable: true,
+      })
+      input.dispatchEvent(event)
+      input.remove()
+      expect(event.defaultPrevented).toBe(false)
+    }
+    expect(mockDispatch).toHaveBeenCalledTimes(4)
+  })
+
   describe('zoom shortcuts', () => {
     it('zooms in with + key', () => {
       renderHook(() =>

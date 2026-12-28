@@ -1,5 +1,11 @@
 import { useRef, useEffect, useCallback, useState, useMemo } from 'react'
-import { usePlanner, isStructureInteractive, canPlaceAt } from '../state'
+import {
+  usePlanner,
+  isStructureInteractive,
+  canPlaceAt,
+  clipboardPreview,
+  findStructureAt,
+} from '../state'
 import {
   findStructureById,
   getRotatedSize,
@@ -35,7 +41,8 @@ function isInputElement(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLInputElement ||
     target instanceof HTMLTextAreaElement ||
-    target instanceof HTMLSelectElement
+    target instanceof HTMLSelectElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
   )
 }
 
@@ -200,35 +207,6 @@ function isMoveValid(
   return true
 }
 
-/** Find the structure at a tile position (returns structure id or null) */
-function findStructureAtTile(
-  tileX: number,
-  tileY: number,
-  structures: readonly {
-    id: string
-    x: number
-    y: number
-    rotation: 0 | 90 | 180 | 270
-    structureId: string
-  }[],
-  catalog: Parameters<typeof findStructureById>[0]
-): string | null {
-  for (const struct of structures) {
-    const found = findStructureById(catalog, struct.structureId)
-    if (!found) continue
-    const bounds = getStructureSelectionBounds(struct, found.structure)
-    if (
-      tileX >= bounds.x &&
-      tileX < bounds.x + bounds.width &&
-      tileY >= bounds.y &&
-      tileY < bounds.y + bounds.height
-    ) {
-      return struct.id
-    }
-  }
-  return null
-}
-
 /** Find the structure at a tile position and return full info */
 function findStructureInfoAtTile(
   tileX: number,
@@ -375,7 +353,11 @@ export function CanvasViewport() {
       }
 
       // Delete/Backspace to delete selected structures
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedStructureIds.size > 0) {
+      if (
+        !state.placingClipboard &&
+        (e.key === 'Delete' || e.key === 'Backspace') &&
+        selectedStructureIds.size > 0
+      ) {
         e.preventDefault()
         setPendingDeleteSelection(true)
       }
@@ -395,7 +377,7 @@ export function CanvasViewport() {
       window.removeEventListener('keydown', handleKeyDown)
       window.removeEventListener('keyup', handleKeyUp)
     }
-  }, [selectedStructureIds.size])
+  }, [selectedStructureIds.size, state.placingClipboard])
 
   // Calculate preview info
   const getPreviewInfo = useCallback((): PreviewInfo | null => {
@@ -437,6 +419,23 @@ export function CanvasViewport() {
     const hullPreview = tool === 'hull' && hoveredTile && !isDragging ? hoveredTile : null
 
     renderScene(rc, structures, hullTiles, catalog, visibilityState, showGrid, preview, hullPreview)
+
+    const paste = clipboardPreview(state, hoveredTile)
+    if (paste) {
+      const { ctx, zoom: z } = rc
+      ctx.save()
+      ctx.globalAlpha = 0.55
+      for (const item of paste.items) {
+        const found = findStructureById(catalog, item.structureId)
+        if (!found) continue
+        const bounds = getStructureSelectionBounds(item, found.structure)
+        ctx.fillStyle = paste.valid ? found.structure.color : '#ff4444'
+        ctx.fillRect(bounds.x * z, bounds.y * z, bounds.width * z, bounds.height * z)
+        ctx.strokeStyle = paste.valid ? '#58a6ff' : '#ff4444'
+        ctx.strokeRect(bounds.x * z, bounds.y * z, bounds.width * z, bounds.height * z)
+      }
+      ctx.restore()
+    }
 
     if (isDragging && dragRect && !isPanning) {
       const clamped = clampRect(dragRect, gridSize)
@@ -585,7 +584,7 @@ export function CanvasViewport() {
 
         // Close popover and restart timer when tile changes
         setCanvasHoveredItem(null)
-        if (!isDragging && !isPanning && !isMovingSelection) {
+        if (!state.placingClipboard && !isDragging && !isPanning && !isMovingSelection) {
           startCanvasHoverTimer()
         }
       }
@@ -613,7 +612,15 @@ export function CanvasViewport() {
         }
       }
     },
-    [zoom, dispatch, isDragging, isPanning, isMovingSelection, startCanvasHoverTimer]
+    [
+      zoom,
+      dispatch,
+      isDragging,
+      isPanning,
+      isMovingSelection,
+      state.placingClipboard,
+      startCanvasHoverTimer,
+    ]
   )
 
   // Handle mouse down
@@ -647,9 +654,14 @@ export function CanvasViewport() {
       const tile = getTileFromMouse(canvas, e.clientX, e.clientY, zoom)
       dispatch({ type: 'SET_HOVERED_TILE', tile })
 
+      if (state.placingClipboard) {
+        dispatch({ type: 'PLACE_CLIPBOARD', x: tile.x, y: tile.y })
+        return
+      }
+
       // In Select tool, check if clicking on any structure to start move
       if (tool === 'select') {
-        const clickedStructureId = findStructureAtTile(tile.x, tile.y, structures, catalog)
+        const clickedStructureId = findStructureAt(state, tile.x, tile.y)
         if (clickedStructureId) {
           const isAlreadySelected = selectedStructureIds.has(clickedStructureId)
 
@@ -697,9 +709,9 @@ export function CanvasViewport() {
       dispatch,
       tool,
       isSpaceHeld,
+      state,
       selectedStructureIds,
-      structures,
-      catalog,
+      clearCanvasCloseTimer,
       clearCanvasHoverTimer,
     ]
   )
@@ -790,7 +802,13 @@ export function CanvasViewport() {
       if (!found) return
 
       // Check if placement will succeed (for analytics)
-      const willSucceed = canPlaceAt(state, selection.structureId, start.x, start.y, previewRotation)
+      const willSucceed = canPlaceAt(
+        state,
+        selection.structureId,
+        start.x,
+        start.y,
+        previewRotation
+      )
 
       // The reducer will auto-assign orgLayerId and orgGroupId based on active selection or category
       dispatch({
@@ -902,11 +920,11 @@ export function CanvasViewport() {
     scheduleCanvasClose()
   }, [dispatch, clearCanvasHoverTimer, scheduleCanvasClose])
 
-  // Check if hovering over any structure (for cursor) - in Select mode, any structure can be moved
+  // Check if hovering over any structure (for cursor)
   const isHoveringStructure = useMemo(() => {
     if (tool !== 'select' || !hoveredTile) return false
-    return findStructureAtTile(hoveredTile.x, hoveredTile.y, structures, catalog) !== null
-  }, [tool, hoveredTile, structures, catalog])
+    return findStructureAt(state, hoveredTile.x, hoveredTile.y) !== null
+  }, [tool, hoveredTile, state])
 
   // Handle canvas popover mouse enter
   const handleCanvasPopoverMouseEnter = useCallback(() => {
@@ -924,6 +942,7 @@ export function CanvasViewport() {
   const getCursor = () => {
     // Space held = pan mode (works in all tools)
     if (isSpaceHeld) return isPanning ? 'grabbing' : 'grab'
+    if (state.placingClipboard) return 'crosshair'
     if (isMovingSelection) return 'move'
     if (tool === 'erase') return 'crosshair'
     if (tool === 'hull') return 'cell'

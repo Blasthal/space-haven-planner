@@ -710,6 +710,8 @@ export function LayerPanel() {
           <p>• 1/2/3/4 for Select/Hull/Place/Erase</p>
           <p>• Space+drag to pan (Select mode)</p>
           <p>• Del/Backspace to delete selected</p>
+          <p>• Ctrl/Cmd+C to copy, X to cut, V to paste, D to duplicate (with Ctrl/Cmd)</p>
+          <p>• Click to place, Esc to cancel. Red means blocked.</p>
           <p>• Ctrl/Cmd+Z to undo</p>
           <p>• Ctrl+Y / Ctrl/Cmd+Shift+Z to redo</p>
           <p>• Double-click to rename</p>

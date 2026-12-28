@@ -16,7 +16,10 @@ export function useKeyboardShortcuts(
   dispatch: Dispatch<PlannerAction>,
   zoom: PlannerState['zoom'],
   gridWidth: number,
-  canvasContentWidth: number
+  canvasContentWidth: number,
+  hasSelection = false,
+  hasClipboard = false,
+  dragging = false
 ) {
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
@@ -24,9 +27,35 @@ export function useKeyboardShortcuts(
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement ||
-        e.target instanceof HTMLSelectElement
+        e.target instanceof HTMLSelectElement ||
+        (e.target instanceof HTMLElement && e.target.isContentEditable) ||
+        e.defaultPrevented ||
+        e.isComposing
       ) {
         return
+      }
+
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !dragging) {
+        const key = e.key.toLowerCase()
+        if ((key === 'v' && hasClipboard) || (hasSelection && ['c', 'x', 'd'].includes(key))) {
+          e.preventDefault()
+          if (e.repeat) return
+          switch (key) {
+            case 'c':
+              dispatch({ type: 'COPY_SELECTION' })
+              break
+            case 'x':
+              dispatch({ type: 'CUT_SELECTION' })
+              break
+            case 'd':
+              dispatch({ type: 'DUPLICATE_SELECTION' })
+              break
+            case 'v':
+              dispatch({ type: 'START_PASTE' })
+              break
+          }
+          return
+        }
       }
 
       // Undo with Ctrl/Cmd+Z (without Shift)
@@ -126,7 +155,7 @@ export function useKeyboardShortcuts(
           break
       }
     },
-    [dispatch, zoom, gridWidth, canvasContentWidth]
+    [dispatch, zoom, gridWidth, canvasContentWidth, hasSelection, hasClipboard, dragging]
   )
 
   useEffect(() => {

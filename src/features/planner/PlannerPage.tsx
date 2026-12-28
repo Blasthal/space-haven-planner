@@ -97,7 +97,15 @@ function PlannerContent() {
   useInitialZoom(dispatch, state.gridSize.width, canvasContentWidth)
 
   // Enable keyboard shortcuts
-  useKeyboardShortcuts(dispatch, state.zoom, state.gridSize.width, canvasContentWidth)
+  useKeyboardShortcuts(
+    dispatch,
+    state.zoom,
+    state.gridSize.width,
+    canvasContentWidth,
+    state.selectedStructureIds.size > 0,
+    !!state.clipboard,
+    state.isDragging
+  )
 
   // Enable localStorage autosave
   useAutosave(state, dispatch)
