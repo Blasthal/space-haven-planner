@@ -399,18 +399,21 @@ export function canMoveTo(
 
 export function clipboardPreview(state: PlannerState, tile: { x: number; y: number } | null) {
   if (!state.placingClipboard || !state.clipboard || !tile) return null
-  const { items: source, cut } = state.clipboard
+  const { items: originals, cut, rotated } = state.clipboard
+  const source = rotated ?? originals
   const dx = tile.x - source.reduce((min, s) => Math.min(min, s.x), Infinity)
   const dy = tile.y - source.reduce((min, s) => Math.min(min, s.y), Infinity)
   const items = source.map((s) => ({ ...s, x: s.x + dx, y: s.y + dy }))
   // Only a move can reuse tiles occupied by its own originals.
-  const originals = new Set(source)
+  const originalSet = new Set(originals)
   const obstacles = cut
-    ? { ...state, structures: state.structures.filter((s) => !originals.has(s)) }
+    ? { ...state, structures: state.structures.filter((s) => !originalSet.has(s)) }
     : state
   const valid =
     (!cut ||
-      ((dx !== 0 || dy !== 0) &&
+      (items.some((item, i) =>
+        item.x !== originals[i].x || item.y !== originals[i].y || item.rotation !== originals[i].rotation
+      ) &&
         state.structures.length - obstacles.structures.length === source.length)) &&
     items.every(
       (s) => canTransfer(state, s) && canPlaceAt(obstacles, s.structureId, s.x, s.y, s.rotation)
@@ -469,6 +472,29 @@ export function plannerReducer(state: PlannerState, action: PlannerAction): Plan
       }
 
     case 'ROTATE_PREVIEW':
+      if (state.placingClipboard && state.clipboard?.cut) {
+        const { clipboard } = state
+        const rotated: PlacedStructure[] = []
+        for (const item of clipboard.rotated ?? clipboard.items) {
+          const def = findStructureById(state.catalog, item.structureId)?.structure
+          if (!def) return state
+          // Match the tile rotation frame, including access tiles. The preview
+          // reanchors the resulting origins at the cursor after each turn.
+          const layout = def.tileLayout
+          const [width, height] = getRotatedSize(
+            layout?.tiles.length ? [layout.width, layout.height] : def.size,
+            item.rotation
+          )
+          const clockwise = action.direction === 'cw'
+          rotated.push({
+            ...item,
+            x: clockwise ? -item.y - height : item.y,
+            y: clockwise ? item.x : -item.x - width,
+            rotation: rotateBy90(item.rotation, action.direction),
+          })
+        }
+        return { ...state, clipboard: { ...clipboard, rotated } }
+      }
       return {
         ...state,
         previewRotation: rotateBy90(state.previewRotation, action.direction),

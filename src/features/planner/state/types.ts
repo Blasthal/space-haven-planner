@@ -86,7 +86,11 @@ export interface PlannerState {
   // Interaction state
   readonly hoveredTile: HoverState | null
   readonly isDragging: boolean
-  readonly clipboard?: { items: readonly PlacedStructure[]; cut: boolean }
+  readonly clipboard?: {
+    items: readonly PlacedStructure[]
+    cut: boolean
+    rotated?: readonly PlacedStructure[]
+  }
   readonly placingClipboard?: boolean
 
   // Grid selection (selected placed structures via Select tool)

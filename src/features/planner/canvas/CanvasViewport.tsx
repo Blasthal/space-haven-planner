@@ -18,6 +18,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog'
 import { StructureInfoPopover } from '../components/StructureInfoPopover'
 import {
   createRenderContext,
+  renderPreview,
   renderScene,
   renderSelectionOverlay,
   getTileFromMouse,
@@ -428,6 +429,20 @@ export function CanvasViewport() {
       for (const item of paste.items) {
         const found = findStructureById(catalog, item.structureId)
         if (!found) continue
+        if (state.clipboard?.cut) {
+          const [width, height] = getRotatedSize(found.structure.size, item.rotation)
+          renderPreview(rc, {
+            x: item.x,
+            y: item.y,
+            width,
+            height,
+            rotation: item.rotation,
+            color: found.structure.color,
+            tileLayout: found.structure.tileLayout,
+            isValid: paste.valid,
+          })
+          continue
+        }
         const bounds = getStructureSelectionBounds(item, found.structure)
         ctx.fillStyle = paste.valid ? found.structure.color : '#ff4444'
         ctx.fillRect(bounds.x * z, bounds.y * z, bounds.width * z, bounds.height * z)
