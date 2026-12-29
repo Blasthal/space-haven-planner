@@ -1,4 +1,4 @@
-import { clipboardPreview } from './reducer'
+import { clipboardPreview, movePreview } from './reducer'
 import { describe, it, expect } from 'vitest'
 import { historyReducer, createInitialHistoryState, type HistoryState } from './history'
 import type {
@@ -236,6 +236,57 @@ describe('selection clipboard', () => {
   const clockwise = { type: 'ROTATE_PREVIEW', direction: 'cw' } as const
   const counter = { type: 'ROTATE_PREVIEW', direction: 'ccw' } as const
 
+  const start = { type: 'SET_DRAGGING', isDragging: true, pivot: { x: 5, y: 5 } } as const
+  const drop = { type: 'MOVE_SELECTED_STRUCTURES', deltaX: 7, deltaY: 8 } as const
+
+  it('turns around the grabbed tile and moves the group in one history step', () => {
+    const copied = historyReducer(selected(), { type: 'COPY_SELECTION' })
+    const turned = historyReducer(historyReducer(copied, start), clockwise)
+    expect(turned.state.structures).toBe(originals)
+    expect(turned.state.previewRotation).toBe(copied.state.previewRotation)
+    const preview = movePreview(turned.state, 7, 8)
+    expect(preview?.items).toEqual([
+      { ...originals[0], x: 11, y: 13, rotation: 90 },
+      { ...originals[1], x: 9, y: 18, rotation: 180 },
+    ])
+    const moved = historyReducer(turned, drop)
+    expect(moved.state.structures).toEqual(preview?.items)
+    expect(moved.state.clipboard).toBe(copied.state.clipboard)
+    expect(moved.past).toHaveLength(1)
+    const undo = historyReducer(moved, { type: 'UNDO' })
+    expect(undo.state.structures).toEqual(originals)
+    expect(historyReducer(undo, { type: 'REDO' }).state.structures).toEqual(preview?.items)
+  })
+
+  it('rejects out-of-bounds drops and discards cancelled or reversed turns', () => {
+    const turned = historyReducer(historyReducer(selected(), start), clockwise)
+    expect(historyReducer(turned, { ...drop, deltaX: -3 })).toBe(turned)
+    const reversed = historyReducer(turned, counter)
+    expect(historyReducer(reversed, { ...drop, deltaX: 0, deltaY: 0 })).toBe(reversed)
+    const cancelled = historyReducer(turned, { type: 'CLEAR_SELECTION' })
+    expect(cancelled.state.move).toBeUndefined()
+    expect(historyReducer(cancelled, drop).state.structures).toBe(originals)
+  })
+
+  it.each(['DUPLICATE_SELECTION', 'COPY_SELECTION'] as const)(
+    'rotates %s only during placement',
+    (type) => {
+      const copied = historyReducer(selected(), { type })
+      const active =
+        type === 'COPY_SELECTION' ? historyReducer(copied, { type: 'START_PASTE' }) : copied
+      const turned = historyReducer(active, clockwise)
+      const cancelled = historyReducer(turned, { type: 'CLEAR_SELECTION' })
+      expect(cancelled.state.clipboard).toEqual(copied.state.clipboard)
+      expect(historyReducer(turned, { ...place, x: 3, y: 5 })).toBe(turned)
+      const placed = historyReducer(turned, place)
+      expect(placed.state.structures.slice(0, 2)).toEqual(originals)
+      expect(placed.state.structures.slice(2).map((s) => s.rotation)).toEqual([90, 180])
+      expect(new Set(placed.state.structures.map((s) => s.id)).size).toBe(4)
+      const repeat = historyReducer(placed, { type: 'START_PASTE' })
+      expect(clipboardPreview(repeat.state, place)?.items.map((s) => s.rotation)).toEqual([90, 180])
+    }
+  )
+
   it('turns a cut in place without mutating the snapshot or normal placement', () => {
     const cut = historyReducer(selected([originals[0]]), { type: 'CUT_SELECTION' })
     const turned = historyReducer(cut, counter)
@@ -281,7 +332,6 @@ describe('selection clipboard', () => {
     const edge = { ...place, y: h.state.gridSize.height - 1 }
     expect(historyReducer(turned, edge)).toBe(turned)
   })
-
 
   it('copies a snapshot, preserving rotation and offsets across undo and redo', () => {
     const h = selected()
