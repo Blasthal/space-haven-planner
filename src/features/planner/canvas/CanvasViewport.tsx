@@ -4,12 +4,12 @@ import {
   isStructureInteractive,
   canPlaceAt,
   clipboardPreview,
+  movePreview,
   findStructureAt,
 } from '../state'
 import {
   findStructureById,
   getRotatedSize,
-  type StructureCatalog,
   type PlacedStructure,
   type StructureDef,
   type StructureCategory,
@@ -157,55 +157,6 @@ function getStructureSelectionBounds(
 
   const [w, h] = getRotatedSize(structureDef.size, struct.rotation)
   return { x: struct.x, y: struct.y, width: w, height: h }
-}
-
-/** Check if moving selected structures by delta would be valid (bounds + collision) */
-function isMoveValid(
-  selectedIds: ReadonlySet<string>,
-  structures: readonly PlacedStructure[],
-  catalog: StructureCatalog,
-  gridSize: { width: number; height: number },
-  deltaX: number,
-  deltaY: number
-): boolean {
-  // Get IDs of non-selected structures for collision checking
-  const nonSelectedStructures = structures.filter((s) => !selectedIds.has(s.id))
-
-  for (const struct of structures) {
-    if (!selectedIds.has(struct.id)) continue
-
-    const found = findStructureById(catalog, struct.structureId)
-    if (!found) continue
-
-    const newX = struct.x + deltaX
-    const newY = struct.y + deltaY
-    const [width, height] = getRotatedSize(found.structure.size, struct.rotation)
-
-    // Bounds check
-    if (newX < 0 || newY < 0 || newX + width > gridSize.width || newY + height > gridSize.height) {
-      return false
-    }
-
-    // Simple bounding box collision check against non-selected structures
-    // (Full tile-level collision is done in reducer, this is just for preview feedback)
-    for (const other of nonSelectedStructures) {
-      const otherFound = findStructureById(catalog, other.structureId)
-      if (!otherFound) continue
-      const [otherW, otherH] = getRotatedSize(otherFound.structure.size, other.rotation)
-
-      // Check bounding box overlap
-      if (
-        newX < other.x + otherW &&
-        newX + width > other.x &&
-        newY < other.y + otherH &&
-        newY + height > other.y
-      ) {
-        return false
-      }
-    }
-  }
-
-  return true
 }
 
 /** Find the structure at a tile position and return full info */
@@ -421,33 +372,26 @@ export function CanvasViewport() {
 
     renderScene(rc, structures, hullTiles, catalog, visibilityState, showGrid, preview, hullPreview)
 
-    const paste = clipboardPreview(state, hoveredTile)
-    if (paste) {
-      const { ctx, zoom: z } = rc
+    const move = state.move && moveDelta ? movePreview(state, moveDelta.x, moveDelta.y) : null
+    const placement = move ?? clipboardPreview(state, hoveredTile)
+    if (placement) {
+      const { ctx } = rc
       ctx.save()
       ctx.globalAlpha = 0.55
-      for (const item of paste.items) {
+      for (const item of placement.items) {
         const found = findStructureById(catalog, item.structureId)
         if (!found) continue
-        if (state.clipboard?.cut) {
-          const [width, height] = getRotatedSize(found.structure.size, item.rotation)
-          renderPreview(rc, {
-            x: item.x,
-            y: item.y,
-            width,
-            height,
-            rotation: item.rotation,
-            color: found.structure.color,
-            tileLayout: found.structure.tileLayout,
-            isValid: paste.valid,
-          })
-          continue
-        }
-        const bounds = getStructureSelectionBounds(item, found.structure)
-        ctx.fillStyle = paste.valid ? found.structure.color : '#ff4444'
-        ctx.fillRect(bounds.x * z, bounds.y * z, bounds.width * z, bounds.height * z)
-        ctx.strokeStyle = paste.valid ? '#58a6ff' : '#ff4444'
-        ctx.strokeRect(bounds.x * z, bounds.y * z, bounds.width * z, bounds.height * z)
+        const [width, height] = getRotatedSize(found.structure.size, item.rotation)
+        renderPreview(rc, {
+          x: item.x,
+          y: item.y,
+          width,
+          height,
+          rotation: item.rotation,
+          color: found.structure.color,
+          tileLayout: found.structure.tileLayout,
+          isValid: placement.valid,
+        })
       }
       ctx.restore()
     }
@@ -489,53 +433,16 @@ export function CanvasViewport() {
     // Render selection highlight for already-selected structures (Select tool)
     if (selectedStructureIds.size > 0) {
       const { ctx, zoom: z } = rc
-      const deltaX = isMovingSelection && moveDelta ? moveDelta.x : 0
-      const deltaY = isMovingSelection && moveDelta ? moveDelta.y : 0
-
-      // Check if the move is valid (for visual feedback)
-      const moveIsValid =
-        !isMovingSelection ||
-        !moveDelta ||
-        (moveDelta.x === 0 && moveDelta.y === 0) ||
-        isMoveValid(selectedStructureIds, structures, catalog, gridSize, deltaX, deltaY)
-
       const selectedBounds: { x: number; y: number; width: number; height: number }[] = []
-      for (const struct of structures) {
+      for (const struct of move?.items ?? structures) {
         if (!selectedStructureIds.has(struct.id)) continue
         const found = findStructureById(catalog, struct.structureId)
         if (!found) continue
-        const bounds = getStructureSelectionBounds(struct, found.structure)
-        // Apply move delta for preview
-        selectedBounds.push({
-          ...bounds,
-          x: bounds.x + deltaX,
-          y: bounds.y + deltaY,
-        })
+        selectedBounds.push(getStructureSelectionBounds(struct, found.structure))
       }
 
       if (selectedBounds.length > 0) {
-        // If moving, draw semi-transparent preview of structures at new position
-        if (isMovingSelection && moveDelta && (moveDelta.x !== 0 || moveDelta.y !== 0)) {
-          ctx.globalAlpha = 0.5
-          for (const struct of structures) {
-            if (!selectedStructureIds.has(struct.id)) continue
-            const found = findStructureById(catalog, struct.structureId)
-            if (!found) continue
-            const bounds = getStructureSelectionBounds(struct, found.structure)
-            const px = (bounds.x + deltaX) * z
-            const py = (bounds.y + deltaY) * z
-            const pw = bounds.width * z
-            const ph = bounds.height * z
-            // Red tint if move is invalid, otherwise use structure color
-            ctx.fillStyle = moveIsValid ? found.structure.color : '#ff4444'
-            ctx.fillRect(px, py, pw, ph)
-          }
-          ctx.globalAlpha = 1.0
-        }
-
-        // Draw selection highlight around selected structures (at preview position)
-        // Red border if move is invalid
-        ctx.strokeStyle = moveIsValid ? '#58a6ff' : '#ff4444'
+        ctx.strokeStyle = move && !move.valid ? '#ff4444' : '#58a6ff'
         ctx.lineWidth = 2
         ctx.setLineDash([4, 2])
         for (const bounds of selectedBounds) {
@@ -563,7 +470,6 @@ export function CanvasViewport() {
     dragRect,
     selectedStructureIds,
     isPanning,
-    isMovingSelection,
     moveDelta,
     state,
   ])
@@ -708,7 +614,7 @@ export function CanvasViewport() {
           setMoveDelta({ x: 0, y: 0 })
           dragStartRef.current = { x: tile.x, y: tile.y }
           dragEndRef.current = { x: tile.x, y: tile.y }
-          dispatch({ type: 'SET_DRAGGING', isDragging: true })
+          dispatch({ type: 'SET_DRAGGING', isDragging: true, pivot: tile })
           return
         }
       }
@@ -742,7 +648,7 @@ export function CanvasViewport() {
 
     // Handle end of move selection
     if (isMovingSelection) {
-      if (moveDelta && (moveDelta.x !== 0 || moveDelta.y !== 0)) {
+      if (moveDelta && state.move) {
         dispatch({ type: 'MOVE_SELECTED_STRUCTURES', deltaX: moveDelta.x, deltaY: moveDelta.y })
       }
       setIsMovingSelection(false)

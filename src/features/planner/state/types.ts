@@ -86,6 +86,7 @@ export interface PlannerState {
   // Interaction state
   readonly hoveredTile: HoverState | null
   readonly isDragging: boolean
+  readonly move?: { pivot: { x: number; y: number }; rotated?: readonly PlacedStructure[] }
   readonly clipboard?: {
     items: readonly PlacedStructure[]
     cut: boolean
@@ -182,7 +183,7 @@ export type PlannerAction =
 
   // Interaction actions
   | { type: 'SET_HOVERED_TILE'; tile: HoverState | null }
-  | { type: 'SET_DRAGGING'; isDragging: boolean }
+  | { type: 'SET_DRAGGING'; isDragging: boolean; pivot?: { x: number; y: number } }
 
   // Project actions
   | { type: 'LOAD_PROJECT'; state: Partial<PlannerState> }

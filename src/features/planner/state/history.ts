@@ -81,6 +81,12 @@ function createSnapshot(state: PlannerState): UndoableSnapshot {
   }
 }
 
+function cancelClipboardPreview(state: PlannerState) {
+  const clipboard = state.clipboard
+  if (clipboard?.cut) return undefined
+  return clipboard?.rotated ? { items: clipboard.items, cut: false } : clipboard
+}
+
 /**
  * Apply a snapshot to the current state, preserving view-only fields
  */
@@ -88,7 +94,8 @@ function applySnapshot(state: PlannerState, snapshot: UndoableSnapshot): Planner
   return {
     ...state,
     placingClipboard: false,
-    clipboard: state.clipboard?.cut ? undefined : state.clipboard,
+    clipboard: cancelClipboardPreview(state),
+    move: undefined,
     structures: snapshot.structures,
     hullTiles: snapshot.hullTiles,
     userLayers: snapshot.userLayers,
@@ -184,8 +191,18 @@ export function historyReducer(historyState: HistoryState, action: PlannerAction
     nextState = {
       ...nextState,
       placingClipboard: false,
-      clipboard: state.clipboard?.cut ? undefined : state.clipboard,
+      clipboard: cancelClipboardPreview(state),
     }
+  }
+
+  if (
+    state.move &&
+    (state.structures !== nextState.structures ||
+      state.selectedStructureIds !== nextState.selectedStructureIds ||
+      state.tool !== nextState.tool ||
+      state.catalog !== nextState.catalog)
+  ) {
+    nextState = { ...nextState, move: undefined }
   }
 
   // If state didn't change, return as-is

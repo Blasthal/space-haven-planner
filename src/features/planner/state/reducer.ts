@@ -397,6 +397,47 @@ export function canMoveTo(
   return items.some((item) => item.orgLayerId !== layerId || item.orgGroupId !== groupId)
 }
 
+function hasPlacementChange(
+  items: readonly PlacedStructure[],
+  originals: readonly PlacedStructure[]
+) {
+  return items.some(
+    (item, i) =>
+      item.x !== originals[i].x ||
+      item.y !== originals[i].y ||
+      item.rotation !== originals[i].rotation
+  )
+}
+
+function validPlacement(
+  state: PlannerState,
+  items: readonly PlacedStructure[],
+  originals: readonly PlacedStructure[],
+  mode: 'drag' | 'cut' | 'copy'
+) {
+  // Only a move can reuse tiles occupied by its own originals.
+  let obstacles = state
+  if (mode !== 'copy') {
+    const originalSet = new Set(originals)
+    obstacles = { ...state, structures: state.structures.filter((s) => !originalSet.has(s)) }
+    if (state.structures.length - obstacles.structures.length !== items.length) return false
+  }
+  const interactive = mode === 'drag' ? isStructureInteractive : canTransfer
+  return items.every(
+    (s) => interactive(state, s) && canPlaceAt(obstacles, s.structureId, s.x, s.y, s.rotation)
+  )
+}
+
+export function movePreview(state: PlannerState, dx: number, dy: number) {
+  const selected = state.selectedStructureIds
+  if (!selected.size || (!dx && !dy && !state.move?.rotated)) return null
+  const originals = state.structures.filter((s) => selected.has(s.id))
+  const items = (state.move?.rotated ?? originals).map((s) => ({ ...s, x: s.x + dx, y: s.y + dy }))
+  if (!hasPlacementChange(items, originals)) return null
+  const valid = items.length === selected.size && validPlacement(state, items, originals, 'drag')
+  return { items, valid }
+}
+
 export function clipboardPreview(state: PlannerState, tile: { x: number; y: number } | null) {
   if (!state.placingClipboard || !state.clipboard || !tile) return null
   const { items: originals, cut, rotated } = state.clipboard
@@ -404,20 +445,9 @@ export function clipboardPreview(state: PlannerState, tile: { x: number; y: numb
   const dx = tile.x - source.reduce((min, s) => Math.min(min, s.x), Infinity)
   const dy = tile.y - source.reduce((min, s) => Math.min(min, s.y), Infinity)
   const items = source.map((s) => ({ ...s, x: s.x + dx, y: s.y + dy }))
-  // Only a move can reuse tiles occupied by its own originals.
-  const originalSet = new Set(originals)
-  const obstacles = cut
-    ? { ...state, structures: state.structures.filter((s) => !originalSet.has(s)) }
-    : state
   const valid =
-    (!cut ||
-      (items.some((item, i) =>
-        item.x !== originals[i].x || item.y !== originals[i].y || item.rotation !== originals[i].rotation
-      ) &&
-        state.structures.length - obstacles.structures.length === source.length)) &&
-    items.every(
-      (s) => canTransfer(state, s) && canPlaceAt(obstacles, s.structureId, s.x, s.y, s.rotation)
-    )
+    (!cut || hasPlacementChange(items, originals)) &&
+    validPlacement(state, items, originals, cut ? 'cut' : 'copy')
   return { items, valid }
 }
 
@@ -472,28 +502,34 @@ export function plannerReducer(state: PlannerState, action: PlannerAction): Plan
       }
 
     case 'ROTATE_PREVIEW':
-      if (state.placingClipboard && state.clipboard?.cut) {
-        const { clipboard } = state
+      if (state.move || (state.placingClipboard && state.clipboard)) {
+        const { move, clipboard } = state
+        const source = move
+          ? (move.rotated ?? state.structures.filter((s) => state.selectedStructureIds.has(s.id)))
+          : (clipboard?.rotated ?? clipboard?.items)
+        if (!source) return state
         const rotated: PlacedStructure[] = []
-        for (const item of clipboard.rotated ?? clipboard.items) {
+        const clockwise = action.direction === 'cw'
+        // Rotate about the grabbed tile center. Clipboard previews reanchor at the cursor.
+        const px = (move?.pivot.x ?? 0) + 0.5
+        const py = (move?.pivot.y ?? 0) + 0.5
+        for (const item of source) {
           const def = findStructureById(state.catalog, item.structureId)?.structure
           if (!def) return state
-          // Match the tile rotation frame, including access tiles. The preview
-          // reanchors the resulting origins at the cursor after each turn.
           const layout = def.tileLayout
           const [width, height] = getRotatedSize(
             layout?.tiles.length ? [layout.width, layout.height] : def.size,
             item.rotation
           )
-          const clockwise = action.direction === 'cw'
           rotated.push({
             ...item,
-            x: clockwise ? -item.y - height : item.y,
-            y: clockwise ? item.x : -item.x - width,
+            x: px + (clockwise ? py - item.y - height : item.y - py),
+            y: py + (clockwise ? item.x - px : px - item.x - width),
             rotation: rotateBy90(item.rotation, action.direction),
           })
         }
-        return { ...state, clipboard: { ...clipboard, rotated } }
+        if (move) return { ...state, move: { ...move, rotated } }
+        if (clipboard) return { ...state, clipboard: { ...clipboard, rotated } }
       }
       return {
         ...state,
@@ -1109,6 +1145,7 @@ export function plannerReducer(state: PlannerState, action: PlannerAction): Plan
       return {
         ...state,
         isDragging: action.isDragging,
+        move: action.isDragging && action.pivot ? { pivot: action.pivot } : undefined,
       }
 
     // Grid selection actions (Select tool)
@@ -1178,58 +1215,10 @@ export function plannerReducer(state: PlannerState, action: PlannerAction): Plan
     }
 
     case 'MOVE_SELECTED_STRUCTURES': {
-      if (state.selectedStructureIds.size === 0) return state
-      const { deltaX, deltaY } = action
-      if (deltaX === 0 && deltaY === 0) return state
-
-      // Validate move for all selected structures before applying
-      // All structures must be able to move to their new positions
-      for (const struct of state.structures) {
-        if (!state.selectedStructureIds.has(struct.id)) continue
-
-        const found = findStructureById(state.catalog, struct.structureId)
-        if (!found) continue
-
-        const newX = struct.x + deltaX
-        const newY = struct.y + deltaY
-        const [width, height] = getRotatedSize(found.structure.size, struct.rotation)
-
-        // Bounds check
-        if (
-          newX < 0 ||
-          newY < 0 ||
-          newX + width > state.gridSize.width ||
-          newY + height > state.gridSize.height
-        ) {
-          return state // Invalid move - cancel
-        }
-
-        // Collision check (exclude all selected structures from collision detection)
-        const hasCollisionWithOthers = hasCollision(
-          {
-            ...state,
-            structures: state.structures.filter((s) => !state.selectedStructureIds.has(s.id)),
-          },
-          found.structure,
-          newX,
-          newY,
-          struct.rotation
-        )
-        if (hasCollisionWithOthers) {
-          return state // Invalid move - cancel
-        }
-      }
-
-      // All validations passed - apply the move
-      const movedStructures = state.structures.map((s) => {
-        if (!state.selectedStructureIds.has(s.id)) return s
-        return { ...s, x: s.x + deltaX, y: s.y + deltaY }
-      })
-
-      return {
-        ...state,
-        structures: movedStructures,
-      }
+      const move = movePreview(state, action.deltaX, action.deltaY)
+      if (!move?.valid) return state
+      const byId = new Map(move.items.map((s) => [s.id, s]))
+      return { ...state, structures: state.structures.map((s) => byId.get(s.id) ?? s) }
     }
 
     // Project actions
