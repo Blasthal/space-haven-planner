@@ -1,3 +1,4 @@
+import { clipboardPreview } from './reducer'
 import { describe, it, expect } from 'vitest'
 import { historyReducer, createInitialHistoryState, type HistoryState } from './history'
 import type {
@@ -232,6 +233,55 @@ describe('selection clipboard', () => {
     }
   }
   const place = { type: 'PLACE_CLIPBOARD', x: 15, y: 12 } as const
+  const clockwise = { type: 'ROTATE_PREVIEW', direction: 'cw' } as const
+  const counter = { type: 'ROTATE_PREVIEW', direction: 'ccw' } as const
+
+  it('turns a cut in place without mutating the snapshot or normal placement', () => {
+    const cut = historyReducer(selected([originals[0]]), { type: 'CUT_SELECTION' })
+    const turned = historyReducer(cut, counter)
+    expect(turned.state.previewRotation).toBe(cut.state.previewRotation)
+    expect(turned.state.clipboard?.items[0]).toBe(originals[0])
+    expect(turned.past).toHaveLength(0)
+    const here = { ...place, x: 5, y: 5 }
+    const back = historyReducer(turned, clockwise)
+    expect(historyReducer(back, here)).toBe(back)
+    const result = historyReducer(turned, here)
+    expect(result.state.structures).toEqual([{ ...originals[0], rotation: 270 }])
+    expect(result.past).toHaveLength(1)
+    const undo = historyReducer(result, { type: 'UNDO' })
+    expect(undo.state.structures).toEqual([originals[0]])
+    expect(historyReducer(undo, { type: 'REDO' }).state.structures).toEqual(result.state.structures)
+    const repeat = historyReducer(result, { type: 'START_PASTE' })
+    expect(historyReducer(repeat, place).state.structures[1].rotation).toBe(270)
+  })
+
+  it('rotates mixed orientations as one layout and commits the visible preview', () => {
+    const cut = historyReducer(selected(), { type: 'CUT_SELECTION' })
+    const turned = historyReducer(cut, clockwise)
+    const preview = clipboardPreview(turned.state, place)
+    expect(preview?.items).toEqual([
+      { ...originals[0], x: 17, y: 12, rotation: 90 },
+      { ...originals[1], x: 15, y: 17, rotation: 180 },
+    ])
+    expect(historyReducer(turned, place).state.structures).toEqual(preview?.items)
+    const restored = historyReducer(turned, counter)
+    expect(clipboardPreview(restored.state, place)).toEqual(clipboardPreview(cut.state, place))
+    expect(historyReducer(turned, { type: 'CLEAR_SELECTION' }).state.clipboard).toBeUndefined()
+  })
+
+  it('rechecks bounds and collisions after turning', () => {
+    const h = selected([originals[0], createTestStructure('wall', 16, 14)])
+    const cut = historyReducer(
+      { ...h, state: { ...h.state, selectedStructureIds: new Set(['a']) } },
+      { type: 'CUT_SELECTION' }
+    )
+    expect(clipboardPreview(cut.state, place)?.valid).toBe(true)
+    const turned = historyReducer(cut, clockwise)
+    expect(historyReducer(turned, place)).toBe(turned)
+    const edge = { ...place, y: h.state.gridSize.height - 1 }
+    expect(historyReducer(turned, edge)).toBe(turned)
+  })
+
 
   it('copies a snapshot, preserving rotation and offsets across undo and redo', () => {
     const h = selected()
